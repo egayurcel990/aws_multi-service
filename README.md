@@ -1,151 +1,101 @@
-# AWS Practice Project
+# AWS Multi-Service Deployment
 
-Proyek latihan untuk mempelajari dan mempraktikkan layanan utama AWS:
+> Infrastructure as Code project deploying a Node.js application on AWS using Terraform — covering EC2, S3, and Lambda in a single automated stack.
 
-- EC2 (compute)
-- S3 (object storage)
-- Lambda (serverless)
+---
 
-Dokumen ini sudah disesuaikan dengan alur yang sudah terbukti berhasil di environment lab, sehingga mahasiswa bisa mengikuti langkah yang sama dan mendapat hasil serupa.
-
-## Arsitektur
+## Architecture
 
 ```
 Internet
-    |
-EC2 (Node.js/Express app, port 3000)
-    |
-    +--> S3 Bucket (uploads/, processed/)
-    |
-    +--> Lambda hello-world (invoke dari app)
-    |
-    +--> Lambda api-handler (Function URL)
-
-S3 ObjectCreated (uploads/*)
-    |
-    +--> Lambda s3-trigger
+    │
+    ▼
+EC2 t2.micro (Node.js/Express — port 3000)
+    │
+    ├──► S3 Bucket (versioning + AES256 encryption)
+    │         │
+    │         └──► Lambda: s3-trigger (auto-invoked on uploads/*)
+    │
+    ├──► Lambda: hello-world (invoked directly from app)
+    │
+    └──► Lambda: api-handler (exposed via Function URL)
 ```
 
-## Struktur Proyek
+All infrastructure is provisioned and torn down with a single `terraform apply` / `terraform destroy`.
+
+---
+
+## Tech Stack
+
+| Layer | Technology |
+|---|---|
+| Cloud Provider | AWS (us-east-1) |
+| IaC | Terraform 1.5+ |
+| Compute | EC2 t2.micro (Amazon Linux 2023) |
+| Storage | S3 (private, versioned, encrypted) |
+| Serverless | AWS Lambda (Python 3.x) |
+| App Runtime | Node.js 20 + Express |
+| Process Manager | PM2 |
+| Auth | IAM Roles + Instance Profile |
+
+---
+
+## Project Structure
 
 ```
-aws-practice-project/
-├── README.md
-├── .gitignore
+aws-multi-service-deployment/
 ├── terraform/
-│   ├── main.tf
+│   ├── main.tf               # Provider, security group, IAM, EC2 instance
 │   ├── variables.tf
 │   ├── outputs.tf
 │   └── modules/
-│       ├── ec2/
-│       ├── s3/
-│       └── lambda/
+│       ├── ec2/              # EC2 + userdata bootstrap script
+│       ├── s3/               # S3 bucket with versioning & encryption
+│       └── lambda/           # 3 Lambda functions + Function URL
 ├── app/
-│   ├── .env.example
-│   ├── package.json
-│   ├── public/
-│   └── src/
+│   ├── src/
+│   │   ├── index.js          # Express server
+│   │   ├── s3-operations.js  # S3 upload/download/list
+│   │   ├── lambda-invoke.js  # Lambda invocation helper
+│   │   └── test-aws.js       # AWS connectivity tests
+│   └── public/
+│       └── index.html        # Web UI
 ├── lambda/
-│   ├── hello-world/
-│   ├── s3-trigger/
-│   └── api-handler/
+│   ├── hello-world/handler.py
+│   ├── s3-trigger/handler.py
+│   └── api-handler/handler.py
 └── scripts/
-     ├── deploy.sh
-     └── cleanup.sh
+    ├── deploy.sh             # SSH-based deploy script
+    └── cleanup.sh
 ```
 
-## Prasyarat
+---
+
+## Prerequisites
 
 - AWS CLI v2+
 - Terraform v1.5+
-- Node.js v18+
-- Akun AWS/lab dengan izin EC2, S3, Lambda, SSM
-- Kredensial AWS valid (`aws configure`)
+- Node.js v20+
+- AWS account with permissions for EC2, S3, Lambda, IAM, SSM
+- An EC2 Key Pair created in the target region
 
-## Hasil Akhir Yang Diharapkan
+---
 
-Jika semua langkah berjalan benar, Anda akan mendapatkan:
+## Deployment
 
-- 1 EC2 instance running
-- 1 S3 bucket aktif (versioning + encryption + CORS)
-- 3 Lambda function aktif
-- 1 Lambda Function URL aktif
-- Aplikasi web lokal aktif di `http://localhost:3000`
-- Aplikasi web EC2 aktif di `http://<EC2_PUBLIC_IP>:3000`
-
-## Praktikum Langkah Demi Langkah
-
-### 1. Clone Proyek
+### 1. Configure AWS Credentials
 
 ```bash
-git clone <repo-url>
-cd aws-practice-project
-```
-
-### 2. Konfigurasi AWS Credentials
-
-Di environment lab (AWS Academy / Vocareum), kredensial terdiri dari 3 nilai: Access Key ID, Secret Access Key, dan Session Token. Ketiganya bisa dilihat di halaman lab → **AWS Details** → **Show**.
-
-#### Opsi A: Lewat `aws configure` + set token manual
-
-```bash
-aws configure
-```
-
-Saat diminta, isi:
-
-```
-AWS Access Key ID [None]: <isi dari AWS Details>
-AWS Secret Access Key [None]: <isi dari AWS Details>
-Default region name [None]: us-east-1
-Default output format [None]: json
-```
-
-Kemudian set session token (wajib untuk lab):
-
-```bash
-aws configure set aws_session_token <isi SESSION TOKEN dari AWS Details>
-```
-
-#### Opsi B: Set semua sekaligus via perintah langsung
-
-```bash
-aws configure set aws_access_key_id     <AWS_ACCESS_KEY_ID>
-aws configure set aws_secret_access_key <AWS_SECRET_ACCESS_KEY>
-aws configure set aws_session_token     <AWS_SESSION_TOKEN>
+aws configure set aws_access_key_id     <ACCESS_KEY>
+aws configure set aws_secret_access_key <SECRET_KEY>
+aws configure set aws_session_token     <SESSION_TOKEN>   # required for AWS Academy labs
 aws configure set region                us-east-1
-aws configure set output                json
-```
 
-#### Opsi C: Export ke environment variable (sesi terminal saat ini saja)
-
-```bash
-export AWS_ACCESS_KEY_ID=<AWS_ACCESS_KEY_ID>
-export AWS_SECRET_ACCESS_KEY=<AWS_SECRET_ACCESS_KEY>
-export AWS_SESSION_TOKEN=<AWS_SESSION_TOKEN>
-export AWS_DEFAULT_REGION=us-east-1
-```
-
-> **Catatan:** Session token di lab expired setiap beberapa jam. Jika mendapat error `InvalidClientTokenId` atau `ExpiredTokenException`, ulangi langkah ini dengan nilai baru dari AWS Details.
-
-Verifikasi wajib sebelum lanjut:
-
-```bash
+# Verify
 aws sts get-caller-identity
 ```
 
-Jika perintah ini gagal, jangan lanjut ke Terraform dulu.
-
-### 3. Siapkan Terraform (Mac Apple Silicon)
-
-Jika Anda menggunakan Mac arm64 (M1/M2/M3), pastikan Terraform yang dipakai versi arm64:
-
-```bash
-export PATH="/opt/homebrew/bin:$PATH"
-terraform version
-```
-
-### 4. Deploy Infrastruktur
+### 2. Provision Infrastructure
 
 ```bash
 cd terraform
@@ -154,253 +104,93 @@ terraform plan
 terraform apply
 ```
 
-Catat output berikut setelah apply sukses:
+After apply, note the outputs:
 
-- `ec2_public_ip`
-- `s3_bucket_name`
-- `lambda_hello_world_arn`
-- `lambda_api_handler_url`
-- `app_env_template`
+```
+ec2_public_ip          = "x.x.x.x"
+s3_bucket_name         = "aws-practice-dev-xxxxxxxx"
+lambda_hello_world_arn = "arn:aws:lambda:..."
+lambda_api_handler_url = "https://xxxx.lambda-url.us-east-1.on.aws/"
+```
 
-### 5. Jalankan dan Uji Aplikasi Lokal
+### 3. Run App Locally
 
 ```bash
 cd ../app
 npm install
 cp .env.example .env
+# Fill .env with values from: terraform output -raw app_env_template
+
+npm test    # verify AWS connectivity
+npm start   # start server on localhost:3000
 ```
 
-Isi file `.env` menggunakan nilai dari:
+Test endpoints:
 
 ```bash
-cd ../terraform
-terraform output -raw app_env_template
+curl http://localhost:3000/api/info
+curl -X POST http://localhost:3000/api/lambda/hello \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"YourName"}'
 ```
 
-Kembali ke folder app, lalu uji:
+### 4. Deploy to EC2
 
 ```bash
-cd ../app
-npm test
-npm start
+# Copy key and set permissions
+cp /path/to/your-key.pem ~/your-key.pem
+chmod 400 ~/your-key.pem
+
+# Upload app files
+ssh -i ~/your-key.pem -p 222 ec2-user@<EC2_IP> "mkdir -p ~/app/src ~/app/public"
+scp -i ~/your-key.pem -P 222 app/package.json app/package-lock.json ec2-user@<EC2_IP>:~/app/
+scp -i ~/your-key.pem -P 222 app/src/*.js ec2-user@<EC2_IP>:~/app/src/
+scp -i ~/your-key.pem -P 222 app/public/index.html ec2-user@<EC2_IP>:~/app/public/
+
+# SSH in and start app
+ssh -i ~/your-key.pem -p 222 ec2-user@<EC2_IP>
+cd ~/app && npm install
+# create .env with terraform output values
+pm2 start src/index.js --name aws-practice-app
+pm2 save
 ```
 
-Uji endpoint lokal:
+App is now live at `http://<EC2_IP>:3000`
 
-```bash
-curl -sS http://localhost:3000/api/info
-curl -sS -X POST http://localhost:3000/api/lambda/hello -H 'Content-Type: application/json' -d '{"name":"Mahasiswa"}'
-```
+---
 
-### 6. Deploy Aplikasi ke EC2
+## Lambda Functions
 
-Ada 2 opsi, tergantung environment Anda.
+| Function | Trigger | Description |
+|---|---|---|
+| `hello-world` | Direct invoke from app | Returns greeting with timestamp |
+| `s3-trigger` | S3 ObjectCreated on `uploads/*` | Processes new uploads automatically |
+| `api-handler` | HTTP via Function URL | REST-like handler, no API Gateway needed |
 
-#### Opsi A: Deploy via SSH (umum)
+---
 
-```bash
-cd ../scripts
-chmod +x deploy.sh
-EC2_HOST=<EC2_PUBLIC_IP> KEY_PATH=<PATH_KE_PEM> ./deploy.sh
-```
-
-#### Opsi B: Deploy via SSM (jika SSH timeout)
-
-Gunakan SSM jika port 22 diblok oleh policy jaringan lab meskipun security group sudah benar.
-
-Catatan penting: di sebagian environment lab, instance EC2 bisa saja tidak pernah muncul di SSM meskipun instance `running`, IAM profile sudah benar, dan security group sudah membuka egress. Pada kondisi itu, anggap jalur SSM tidak tersedia di lab tersebut dan lanjutkan dengan opsi lain.
-
-Indikasi SSM siap:
-
-```bash
-aws ssm describe-instance-information --output table
-```
-
-Instance harus muncul dengan status `Online`.
-
-Jika output tetap kosong setelah menunggu 5-10 menit, jangan lanjut ke langkah `send-command` karena hasilnya biasanya `TargetNotConnected`.
-
-Langkah deploy via SSM:
-
-1. Ambil variabel dari output Terraform.
-
-```bash
-cd ../terraform
-export PATH="/opt/homebrew/bin:$PATH"
-
-INSTANCE_ID=$(terraform output -raw ec2_instance_id)
-REGION=$(terraform output -raw app_env_template | awk -F= '/^AWS_REGION=/{print $2}')
-BUCKET=$(terraform output -raw s3_bucket_name)
-EC2_HOST=$(terraform output -raw ec2_public_ip)
-LAMBDA_HELLO_WORLD=$(terraform output -raw lambda_hello_world_arn | awk -F: '{print $NF}')
-LAMBDA_API_HANDLER_URL=$(terraform output -raw lambda_api_handler_url)
-```
-
-2. Buat paket aplikasi dan upload ke S3.
-
-```bash
-cd ../app
-TMP_TGZ="/tmp/aws-practice-app-$(date +%s).tgz"
-tar --exclude='node_modules' -czf "$TMP_TGZ" .
-
-aws s3 cp "$TMP_TGZ" "s3://$BUCKET/deploy/app.tgz" --region "$REGION"
-URL=$(aws s3 presign "s3://$BUCKET/deploy/app.tgz" --expires-in 3600 --region "$REGION")
-```
-
-3. Kirim perintah deploy ke EC2 lewat SSM.
-
-```bash
-cat > /tmp/ssm-deploy.json <<EOF
-{
-    "commands": [
-        "set -e",
-        "sudo mkdir -p /opt/app",
-        "cd /opt/app",
-        "sudo curl -fsSL '$URL' -o /tmp/app.tgz",
-        "sudo tar -xzf /tmp/app.tgz -C /opt/app",
-        "sudo chown -R ec2-user:ec2-user /opt/app",
-        "cd /opt/app",
-        "npm install --omit=dev",
-        "cat > .env <<'ENVEOF'",
-        "AWS_REGION=$REGION",
-        "S3_BUCKET_NAME=$BUCKET",
-        "LAMBDA_HELLO_WORLD=$LAMBDA_HELLO_WORLD",
-        "LAMBDA_API_HANDLER_URL=$LAMBDA_API_HANDLER_URL",
-        "EC2_HOST=$EC2_HOST",
-        "PORT=3000",
-        "ENVEOF",
-        "pm2 delete aws-practice-app || true",
-        "pm2 start src/index.js --name aws-practice-app",
-        "pm2 save",
-        "pm2 status"
-    ]
-}
-EOF
-
-CMD_ID=$(aws ssm send-command \
-    --instance-ids "$INSTANCE_ID" \
-    --document-name "AWS-RunShellScript" \
-    --parameters file:///tmp/ssm-deploy.json \
-    --comment "Deploy aws-practice app via SSM" \
-    --query 'Command.CommandId' \
-    --output text \
-    --region "$REGION")
-
-aws ssm wait command-executed --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION"
-aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" --region "$REGION" \
-    --query '{Status:Status,StdOut:StandardOutputContent,StdErr:StandardErrorContent}' --output json
-```
-
-4. Uji aplikasi di EC2.
-
-```bash
-curl -sS http://$EC2_HOST:3000/api/info
-curl -sS -X POST http://$EC2_HOST:3000/api/lambda/hello \
-    -H 'Content-Type: application/json' \
-    -d '{"name":"Mahasiswa"}'
-```
-
-### 7. Uji Aplikasi di EC2
-
-URL utama saat ini berjalan di port 3000:
-
-```text
-http://<EC2_PUBLIC_IP>:3000/
-```
-
-Contoh endpoint:
-
-```bash
-curl -sS http://<EC2_PUBLIC_IP>:3000/api/info
-curl -sS -X POST http://<EC2_PUBLIC_IP>:3000/api/lambda/hello -H 'Content-Type: application/json' -d '{"name":"Mahasiswa"}'
-```
-
-Catatan:
-
-- `http://<EC2_PUBLIC_IP>/` (port 80) tidak aktif secara default pada konfigurasi saat ini.
-- Jika ingin tanpa `:3000`, tambahkan reverse proxy (Nginx) atau ubah app listen di port 80.
-
-## Penjelasan Komponen
-
-### EC2
-
-- Instance type: `t2.micro`
-- Security group membuka port `22`, `80`, `3000`
-- App Node.js berjalan via PM2
-
-### S3
-
-- Bucket private
-- Versioning enabled
-- Server-side encryption AES256
-- Prefix utama: `uploads/`, `processed/`
-
-### Lambda
-
-1. `hello-world` untuk invoke langsung dari app
-2. `s3-trigger` otomatis dipanggil saat object dibuat di `uploads/`
-3. `api-handler` diakses lewat Lambda Function URL (bukan API Gateway)
-
-## Troubleshooting Cepat
-
-### 1. InvalidClientTokenId
-
-Kredensial atau session token tidak valid/expired.
-
-```bash
-aws configure list
-aws sts get-caller-identity
-```
-
-### 2. Terraform plugin schema timeout di Mac
-
-Biasanya karena binary Terraform Intel di mesin arm64.
-
-```bash
-export PATH="/opt/homebrew/bin:$PATH"
-terraform version
-```
-
-### 3. AccessDenied saat apply
-
-Biasanya karena region policy lab. Gunakan region yang diizinkan (default proyek ini `us-east-1`).
-
-### 4. Aplikasi EC2 tidak bisa diakses di port 80
-
-Aplikasi default berjalan di port 3000:
-
-```text
-http://<EC2_PUBLIC_IP>:3000/
-```
-
-### 5. `aws ssm describe-instance-information` kosong
-
-Jika output hanya menampilkan header tabel kosong seperti di bawah, berarti instance belum terdaftar sebagai managed instance SSM:
-
-```text
------------------------------
-|DescribeInstanceInformation|
-+---------------------------+
-```
-
-Checklist cepat:
-
-- Pastikan kredensial masih valid dengan `aws sts get-caller-identity`
-- Pastikan EC2 benar-benar `running`
-- Tunggu 5-10 menit setelah instance dibuat ulang
-- Jika tetap kosong dan `aws ssm start-session --target <INSTANCE_ID>` memberi error `TargetNotConnected`, anggap SSM tidak tersedia di environment lab tersebut
-
-Pada kondisi ini, jangan lanjutkan langkah deploy via SSM di atas.
-
-## Cleanup (Wajib setelah praktikum)
+## Cleanup
 
 ```bash
 cd terraform
 terraform destroy
 ```
 
-Ini penting untuk mencegah resource tetap aktif dan menimbulkan biaya.
+This removes all AWS resources: EC2, S3, Lambda, IAM roles, and security groups.
 
-## Lisensi
+---
 
-MIT
+## Key Learnings
+
+- Modular Terraform structure separating EC2, S3, and Lambda concerns
+- IAM Instance Profile pattern for EC2-to-AWS service authentication
+- Lambda Function URL as a lightweight API Gateway alternative
+- Event-driven architecture with S3-triggered Lambda
+- SSH over non-standard port (222) as a firewall bypass strategy
+- PM2 for Node.js process management in production
+
+---
+
+## Notes
+
+> Session tokens in AWS Academy labs expire every few hours. If you get `ExpiredTokenException`, refresh credentials from the AWS Details panel and re-run `aws configure set`.
