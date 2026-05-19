@@ -88,8 +88,9 @@ aws-multi-service-deployment/
 ```bash
 aws configure set aws_access_key_id     <ACCESS_KEY>
 aws configure set aws_secret_access_key <SECRET_KEY>
-aws configure set aws_session_token     <SESSION_TOKEN>   # required for AWS Academy labs
+aws configure set aws_session_token     <SESSION_TOKEN>
 aws configure set region                us-east-1
+aws configure set output                json
 
 # Verify
 aws sts get-caller-identity
