@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AWS Practice Dashboard</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #0f1117;
+      color: #e6e6e6;
+      min-height: 100vh;
+    }
+    header {
+      background: #1a1d27;
+      border-bottom: 1px solid #2d3748;
+      padding: 1rem 2rem;
+      display: flex;
+      align-items: center;
+      gap: 1rem;
+    }
+    header h1 { font-size: 1.4rem; color: #ff9900; }
+    header span { font-size: 0.85rem; color: #718096; }
+    .container { max-width: 1100px; margin: 0 auto; padding: 2rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.5rem; }
+    .card {
+      background: #1a1d27;
+      border: 1px solid #2d3748;
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .card h2 {
+      font-size: 1rem;
+      color: #ff9900;
+      margin-bottom: 1rem;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .badge {
+      font-size: 0.7rem;
+      background: #2d3748;
+      padding: 2px 8px;
+      border-radius: 10px;
+      color: #a0aec0;
+    }
+    .btn {
+      display: inline-block;
+      padding: 0.5rem 1rem;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: opacity 0.2s;
+    }
+    .btn:hover { opacity: 0.85; }
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+    .btn-primary { background: #ff9900; color: #000; }
+    .btn-danger { background: #e53e3e; color: #fff; }
+    .btn-secondary { background: #2d3748; color: #e6e6e6; }
+    input[type="text"], input[type="file"] {
+      width: 100%;
+      padding: 0.5rem 0.75rem;
+      background: #0f1117;
+      border: 1px solid #2d3748;
+      border-radius: 6px;
+      color: #e6e6e6;
+      font-size: 0.875rem;
+      margin-bottom: 0.75rem;
+    }
+    .response-box {
+      margin-top: 1rem;
+      padding: 0.75rem;
+      background: #0f1117;
+      border: 1px solid #2d3748;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      font-family: monospace;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 200px;
+      overflow-y: auto;
+      color: #68d391;
+      display: none;
+    }
+    .response-box.error { color: #fc8181; }
+    .file-list { margin-top: 0.75rem; }
+    .file-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.5rem;
+      border-bottom: 1px solid #2d3748;
+      font-size: 0.85rem;
+    }
+    .file-item:last-child { border-bottom: none; }
+    .file-name { color: #63b3ed; }
+    .file-size { color: #718096; font-size: 0.75rem; }
+    .status-dot {
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+      margin-right: 6px;
+    }
+    .dot-green { background: #68d391; }
+    .dot-red { background: #fc8181; }
+    .dot-yellow { background: #f6e05e; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>☁️ AWS Practice Dashboard</h1>
+  <span>EC2 · S3 · Lambda</span>
+</header>
+
+<div class="container">
+  <div class="grid">
+
+    <!-- Info Card -->
+    <div class="card">
+      <h2>🔧 Info Aplikasi <span class="badge">GET /api/info</span></h2>
+      <button class="btn btn-secondary" onclick="fetchInfo()">Muat Info</button>
+      <pre id="info-response" class="response-box"></pre>
+    </div>
+
+    <!-- S3 Upload -->
+    <div class="card">
+      <h2>📤 Upload File ke S3 <span class="badge">POST /api/s3/upload</span></h2>
+      <input type="file" id="upload-file" accept=".txt,.jpg,.png,.pdf,.json" />
+      <button class="btn btn-primary" onclick="uploadToS3()">Upload</button>
+      <pre id="upload-response" class="response-box"></pre>
+    </div>
+
+    <!-- S3 List Files -->
+    <div class="card">
+      <h2>📂 File di S3 <span class="badge">GET /api/s3/files</span></h2>
+      <button class="btn btn-secondary" onclick="listS3Files()">Refresh List</button>
+      <div id="file-list" class="file-list"></div>
+      <pre id="list-response" class="response-box"></pre>
+    </div>
+
+    <!-- S3 Download Presigned URL -->
+    <div class="card">
+      <h2>🔗 Presigned Download URL <span class="badge">GET /api/s3/download/:file</span></h2>
+      <input type="text" id="download-filename" placeholder="Nama file (contoh: test.txt)" />
+      <button class="btn btn-primary" onclick="getPresignedUrl()">Generate URL</button>
+      <pre id="download-response" class="response-box"></pre>
+    </div>
+
+    <!-- Lambda Hello World -->
+    <div class="card">
+      <h2>λ Lambda: Hello World <span class="badge">POST /api/lambda/hello</span></h2>
+      <input type="text" id="lambda-name" placeholder="Masukkan nama Anda" />
+      <button class="btn btn-primary" onclick="invokeLambda()">Invoke Lambda</button>
+      <pre id="lambda-response" class="response-box"></pre>
+    </div>
+
+    <!-- Lambda API Proxy -->
+    <div class="card">
+      <h2>🔀 Lambda API Handler <span class="badge">GET /api/lambda/proxy/health</span></h2>
+      <button class="btn btn-secondary" onclick="proxyLambdaHealth()">Health Check</button>
+      <button class="btn btn-secondary" onclick="proxyLambdaFiles()" style="margin-left:0.5rem">List Files</button>
+      <pre id="proxy-response" class="response-box"></pre>
+    </div>
+
+  </div>
+</div>
+
+<script>
+  // ── Helpers ──────────────────────────────────────────────
+
+  function showResponse(id, data, isError = false) {
+    const el = document.getElementById(id);
+    el.style.display = "block";
+    el.className = "response-box" + (isError ? " error" : "");
+    el.textContent = JSON.stringify(data, null, 2);
+  }
+
+  async function apiFetch(url, options = {}) {
+    const res = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    const data = await res.json();
+    if (!res.ok) throw data;
+    return data;
+  }
+
+  // ── Info ─────────────────────────────────────────────────
+
+  async function fetchInfo() {
+    try {
+      const data = await apiFetch("/api/info");
+      showResponse("info-response", data);
+    } catch (err) {
+      showResponse("info-response", err, true);
+    }
+  }
+
+  // ── S3 Upload ────────────────────────────────────────────
+
+  async function uploadToS3() {
+    const fileInput = document.getElementById("upload-file");
+    if (!fileInput.files[0]) {
+      return showResponse("upload-response", { error: "Pilih file terlebih dahulu" }, true);
+    }
+    const formData = new FormData();
+    formData.append("file", fileInput.files[0]);
+    try {
+      const res = await fetch("/api/s3/upload", { method: "POST", body: formData });
+      const data = await res.json();
+      showResponse("upload-response", data, !data.success);
+      if (data.success) listS3Files();
+    } catch (err) {
+      showResponse("upload-response", { error: err.message }, true);
+    }
+  }
+
+  // ── S3 List ──────────────────────────────────────────────
+
+  async function listS3Files() {
+    try {
+      const data = await apiFetch("/api/s3/files");
+      const listEl = document.getElementById("file-list");
+      listEl.innerHTML = data.files.map(f => `
+        <div class="file-item">
+          <div>
+            <span class="file-name">${f.filename}</span><br>
+            <span class="file-size">${(f.size_bytes / 1024).toFixed(1)} KB</span>
+          </div>
+          <button class="btn btn-danger" style="font-size:0.75rem;padding:4px 8px"
+            onclick="deleteS3File('${f.filename}')">Hapus</button>
+        </div>
+      `).join("") || "<p style='color:#718096;font-size:0.85rem'>Belum ada file</p>";
+      showResponse("list-response", { count: data.count, files: data.files.map(f => f.filename) });
+    } catch (err) {
+      showResponse("list-response", err, true);
+    }
+  }
+
+  async function deleteS3File(filename) {
+    if (!confirm(`Hapus file: ${filename}?`)) return;
+    try {
+      const data = await apiFetch(`/api/s3/files/${filename}`, { method: "DELETE" });
+      showResponse("list-response", data);
+      listS3Files();
+    } catch (err) {
+      showResponse("list-response", err, true);
+    }
+  }
+
+  // ── S3 Download ──────────────────────────────────────────
+
+  async function getPresignedUrl() {
+    const filename = document.getElementById("download-filename").value.trim();
+    if (!filename) return showResponse("download-response", { error: "Masukkan nama file" }, true);
+    try {
+      const data = await apiFetch(`/api/s3/download/${filename}`);
+      showResponse("download-response", data);
+    } catch (err) {
+      showResponse("download-response", err, true);
+    }
+  }
+
+  // ── Lambda ───────────────────────────────────────────────
+
+  async function invokeLambda() {
+    const name = document.getElementById("lambda-name").value.trim() || "Teman";
+    try {
+      const data = await apiFetch("/api/lambda/hello", {
+        method: "POST",
+        body: JSON.stringify({ name }),
+      });
+      showResponse("lambda-response", data.result?.parsedBody || data);
+    } catch (err) {
+      showResponse("lambda-response", err, true);
+    }
+  }
+
+  async function proxyLambdaHealth() {
+    try {
+      const data = await apiFetch("/api/lambda/proxy/health");
+      showResponse("proxy-response", data);
+    } catch (err) {
+      showResponse("proxy-response", err, true);
+    }
+  }
+
+  async function proxyLambdaFiles() {
+    try {
+      const data = await apiFetch("/api/lambda/proxy/files");
+      showResponse("proxy-response", data);
+    } catch (err) {
+      showResponse("proxy-response", err, true);
+    }
+  }
+
+  // Load info on startup
+  fetchInfo();
+</script>
+</body>
+</html>
